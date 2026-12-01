@@ -29,6 +29,6 @@ jobs:
         with:
           version: 7.32.4
 
-      - uses: statsig-io/statsig-publish-sdk-action@d0ea63df065724d5f3457ff8db91fec4f2f38de2 # main
+      - uses: statsig-io/statsig-publish-sdk-action@6b92bb069d0edb7e1f8bc7caa1e57e67409551b0 # v2.0.0
         with:
           kong-private-key: ${{ secrets.KONG_GH_APP_PRIVATE_KEY }}
