@@ -42,6 +42,7 @@ export type SpecRule = {
 };
 
 export type Spec = {
+  skipExposure?: boolean;
   name: string;
   type: string;
   salt: string;

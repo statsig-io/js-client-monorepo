@@ -43,6 +43,7 @@ export function resultToGateEval(
   result: EvaluationResult,
 ): GateEvaluation {
   return {
+    ...(spec.skipExposure && { skip_exposure: true as const }),
     name: spec.name,
     id_type: spec.idType,
     rule_id: result.rule_id,
