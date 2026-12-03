@@ -303,6 +303,9 @@ export class GCIRFormatter {
         spec,
         hashAlgo ?? 'djb2',
       ) as GateEvaluation;
+      if (spec.skipExposure) {
+        item.skip_exposure = true;
+      }
       result[item.name] = item;
     }
 

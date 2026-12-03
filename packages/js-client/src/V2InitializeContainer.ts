@@ -20,6 +20,7 @@ export class V2InitializeContainer implements InitializeContainer {
     return {
       name: name,
       value: evalV2.v === true,
+      ...(evalV2.skip_exposure && { skip_exposure: true }),
       rule_id: evalV2.r ?? 'default',
       secondary_exposures: evalV2.s ?? [],
       id_type: evalV2.i ?? '',
