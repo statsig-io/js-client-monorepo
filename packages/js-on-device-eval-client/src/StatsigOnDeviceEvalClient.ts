@@ -211,11 +211,13 @@ export default class StatsigOnDeviceEvalClient
     );
 
     const result = overridden ?? gate;
-    this._enqueueExposure(
-      name,
-      _createGateExposure(normalized, result),
-      options,
-    );
+    if (!evaluation?.skip_exposure) {
+      this._enqueueExposure(
+        name,
+        _createGateExposure(normalized, result),
+        options,
+      );
+    }
 
     this.$emt({ name: 'gate_evaluation', gate });
 

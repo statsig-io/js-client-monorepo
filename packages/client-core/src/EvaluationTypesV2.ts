@@ -1,4 +1,5 @@
 export type GateEvaluationV2 = {
+  skip_exposure?: true;
   v?: true;
   r?: string | null;
   i?: string;
