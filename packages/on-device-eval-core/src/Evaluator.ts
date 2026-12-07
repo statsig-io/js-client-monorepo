@@ -443,7 +443,7 @@ export class Evaluator {
 
       pass = result.bool_value;
       exposures.push(...result.secondary_exposures);
-      if (!name.startsWith('segment:')) {
+      if (!spec.skipExposure && !name.startsWith('segment:')) {
         exposures.push({
           gate: name,
           gateValue: String(pass),
