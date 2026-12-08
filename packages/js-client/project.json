@@ -40,6 +40,7 @@
       "options": {
         "commands": [
           "test -f dist/packages/js-client/build/statsig-js-client.min.js || exit 1;",
+          "test -f dist/packages/js-client/build/statsig-js-client+session-replay.min.js || exit 1;",
           "test -f dist/packages/js-client/build/statsig-js-client+session-replay+web-analytics.min.js || exit 1;",
           "test -f dist/packages/js-client/build/statsig-js-client+web-analytics.min.js || exit 1;"
         ],

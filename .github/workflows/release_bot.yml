@@ -6,6 +6,12 @@ on:
     branches: [main, stable]
   release:
     types: [released, prereleased]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Published @statsig/js-client version to add SRI hashes for (e.g. 3.33.8). Runs only in statsig-io/js-client-monorepo.'
+        required: true
+        type: string
 
 jobs:
   run:
@@ -32,3 +38,68 @@ jobs:
       - uses: statsig-io/statsig-publish-sdk-action@6b92bb069d0edb7e1f8bc7caa1e57e67409551b0 # v2.0.0
         with:
           kong-private-key: ${{ secrets.KONG_GH_APP_PRIVATE_KEY }}
+
+  # Adds SHA-384 SRI hashes of the js-client browser bundles to the public
+  # GitHub release. Runs after a successful npm publish, or by hand through
+  # workflow_dispatch for a version published to npm outside this workflow.
+  sri-hashes:
+    needs: run
+    if: >-
+      !cancelled() &&
+      github.repository == 'statsig-io/js-client-monorepo' &&
+      ((github.event_name == 'release' && needs.run.result == 'success') ||
+      github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    concurrency:
+      group: sri-hashes-${{ github.event.release.tag_name || inputs.version }}
+    permissions:
+      contents: write # Required to edit the GitHub release notes
+    env:
+      VERSION: ${{ github.event.release.tag_name || inputs.version }}
+      # A dispatched version must already be on npm, so fail at once if it isn't.
+      NPM_TIMEOUT_SEC: ${{ github.event_name == 'workflow_dispatch' && '0' || '600' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Compute and verify SRI hashes
+        run: |
+          set -euo pipefail
+          tools/scripts/sri-hashes.sh "$VERSION" > "$RUNNER_TEMP/sri-hashes.md"
+          cat "$RUNNER_TEMP/sri-hashes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Add SRI hashes to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/release-notes.md"
+
+          # Keep the current notes, minus any SRI block from an earlier run,
+          # so that running this job again replaces the block. Fail without
+          # editing if a start marker has no end marker.
+          gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json body --jq .body |
+            awk '
+              { sub(/\r$/, "") }
+              $0 == "<!-- sri-hashes:start -->" { skip = 1; next }
+              $0 == "<!-- sri-hashes:end -->" { skip = 0; next }
+              skip { next }
+              { lines[++n] = $0 }
+              END {
+                if (skip) {
+                  print "::error::The release notes have an SRI start marker without an end marker." > "/dev/stderr"
+                  exit 1
+                }
+                while (n > 0 && lines[n] ~ /^[ \t]*$/) n--
+                for (i = 1; i <= n; i++) print lines[i]
+              }
+            ' > "$notes"
+
+          if [ -s "$notes" ]; then
+            echo >> "$notes"
+          fi
+          cat "$RUNNER_TEMP/sri-hashes.md" >> "$notes"
+
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --notes-file "$notes"
