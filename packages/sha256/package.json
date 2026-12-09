@@ -1,6 +1,6 @@
 {
   "name": "@statsig/sha256",
-  "version": "3.33.8",
+  "version": "3.33.9",
   "license": "ISC",
   "homepage": "https://github.com/statsig-io/js-client-monorepo",
   "repository": {
