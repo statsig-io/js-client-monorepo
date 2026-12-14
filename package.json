@@ -163,7 +163,7 @@
     "expo-device": "6.*",
     "expo-splash-screen": "~0.27.5",
     "expo-status-bar": "~1.12.1",
-    "next": "15.5.15",
+    "next": "15.5.29",
     "prismjs": "1.30.0",
     "react": "19.0.0",
     "react-dom": "19.0.0",
@@ -195,8 +195,8 @@
       "micromatch": ">=4.0.8",
       "rollup": ">=4.59.0",
       "image-size": ">=1.2.1",
-      "cross-spawn@>=7.0.0 <7.0.5": ">=7.0.5",
-      "cross-spawn@<6.0.6": ">=6.0.6",
+      "cross-spawn@>=7.0.0 <7.1.2": "7.1.2",
+      "cross-spawn@<6.0.10": "6.0.10",
       "tar-fs": ">=3.1.1",
       "browserslist@<=4.25.3": "4.25.3",
       "glob": "10.5.0",
@@ -207,7 +207,8 @@
       "basic-ftp": ">=5.2.0",
       "svgo": ">=3.3.3",
       "minimatch": ">=3.1.4",
-      "sharp": ">=0.35.3"
+      "sharp": "0.35.5",
+      "websocket-driver@<0.8.3": "0.8.3"
     }
   },
   "engines": {
