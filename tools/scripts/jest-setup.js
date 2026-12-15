@@ -1,3 +1,6 @@
+// React Router 7 uses TextEncoder, which Jest's jsdom environment omits.
+global.TextEncoder ??= require('node:util').TextEncoder;
+
 require('reflect-metadata'); // Fix for Reflect.metadata test error https://github.com/nrwl/nx/issues/8905
 
 // Mock all fetch calls
