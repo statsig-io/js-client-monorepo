@@ -17,7 +17,9 @@ export type SecondaryExposure = {
   ruleID: string;
 };
 
-export type GateEvaluation = EvaluationBase<boolean>;
+export type GateEvaluation = EvaluationBase<boolean> & {
+  skip_exposure?: true;
+};
 
 export type ExperimentEvaluation = Flatten<
   EvaluationBase<Record<string, unknown>> & {

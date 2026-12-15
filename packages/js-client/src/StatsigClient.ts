@@ -593,11 +593,17 @@ export default class StatsigClient
 
     const result = overridden ?? gate;
 
-    this._enqueueExposure(
-      name,
-      _createGateExposure(this._user, result, this._store.getExposureMapping()),
-      options,
-    );
+    if (!evaluation?.skip_exposure) {
+      this._enqueueExposure(
+        name,
+        _createGateExposure(
+          this._user,
+          result,
+          this._store.getExposureMapping(),
+        ),
+        options,
+      );
+    }
 
     this.$emt({ name: 'gate_evaluation', gate: result });
 

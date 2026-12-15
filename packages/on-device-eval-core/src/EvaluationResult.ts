@@ -42,7 +42,7 @@ export function resultToGateEval(
   spec: Spec,
   result: EvaluationResult,
 ): GateEvaluation {
-  return {
+  const gate: GateEvaluation = {
     name: spec.name,
     id_type: spec.idType,
     rule_id: result.rule_id,
@@ -50,6 +50,10 @@ export function resultToGateEval(
     secondary_exposures: result.secondary_exposures,
     version: spec.version?.toString(),
   };
+  if (spec.skipExposure) {
+    gate.skip_exposure = true;
+  }
+  return gate;
 }
 
 export function resultToConfigEval(
