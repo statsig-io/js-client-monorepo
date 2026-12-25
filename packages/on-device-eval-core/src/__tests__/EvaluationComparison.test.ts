@@ -17,6 +17,22 @@ describe('EvaluationComparison', () => {
     it('should handle non-numeric values', () => {
       expect(EvaluationComparison.compareNumbers('a', 3, 'gt')).toBe(false);
     });
+
+    it.each([
+      ['10', '9', 'gt', true],
+      ['10', '9', 'gte', true],
+      ['10', '9', 'lt', false],
+      ['10', '9', 'lte', false],
+      ['1.0', '1', 'gte', true],
+      ['1', '1.0', 'gte', true],
+    ])(
+      'should compare numeric strings by value: %s %s %s',
+      (left, right, operator, expected) => {
+        expect(EvaluationComparison.compareNumbers(left, right, operator)).toBe(
+          expected,
+        );
+      },
+    );
   });
 
   describe('compareVersions', () => {
@@ -36,6 +52,34 @@ describe('EvaluationComparison', () => {
       expect(
         EvaluationComparison.compareVersions(null, '1.0.0', 'version_gt'),
       ).toBe(false);
+    });
+
+    it.each([
+      ['1.x', '1.5', 'version_eq'],
+      ['1.x', '1.5', 'version_neq'],
+      ['v1.0.0', '2.0.0', 'version_gte'],
+      ['2.0.0', 'v1.0.0', 'version_lte'],
+      ['1.2rc1', '1.2', 'version_eq'],
+      ['1.', '1.0', 'version_eq'],
+    ])(
+      'should not match when a segment is not a number: %s %s %s',
+      (left, right, operator) => {
+        expect(
+          EvaluationComparison.compareVersions(left, right, operator),
+        ).toBe(false);
+      },
+    );
+
+    it('should ignore segments after the first difference', () => {
+      expect(
+        EvaluationComparison.compareVersions('2.0.x', '1.0.0', 'version_gt'),
+      ).toBe(true);
+    });
+
+    it('should ignore the suffix and missing segments', () => {
+      expect(
+        EvaluationComparison.compareVersions('1.2.0-beta', '1.2', 'version_eq'),
+      ).toBe(true);
     });
   });
 
