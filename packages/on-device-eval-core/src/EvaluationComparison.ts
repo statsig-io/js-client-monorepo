@@ -12,13 +12,13 @@ export default {
 
     switch (operator) {
       case 'gt':
-        return left > right;
+        return numA > numB;
       case 'gte':
-        return left >= right;
+        return numA >= numB;
       case 'lt':
-        return left < right;
+        return numA < numB;
       case 'lte':
-        return left <= right;
+        return numA <= numB;
       default:
         return false;
     }
@@ -40,14 +40,24 @@ export default {
     leftStr = removeSuffix(leftStr);
     rightStr = removeSuffix(rightStr);
 
-    const comparison = (leftStr: string, rightStr: string): number => {
-      const leftParts = leftStr.split('.').map((part) => parseInt(part));
-      const rightParts = rightStr.split('.').map((part) => parseInt(part));
+    const parseParts = (str: string): number[] =>
+      str
+        .split('.')
+        .map((part) => (/^\s*[+-]?\d+\s*$/.test(part) ? Number(part) : NaN));
+
+    // Returns null when it reaches a segment that is not a number
+    const comparison = (leftStr: string, rightStr: string): number | null => {
+      const leftParts = parseParts(leftStr);
+      const rightParts = parseParts(rightStr);
 
       let i = 0;
       while (i < Math.max(leftParts.length, rightParts.length)) {
         const leftCount = i < leftParts.length ? leftParts[i] : 0;
         const rightCount = i < rightParts.length ? rightParts[i] : 0;
+
+        if (isNaN(leftCount) || isNaN(rightCount)) {
+          return null;
+        }
 
         if (leftCount < rightCount) {
           return -1;
@@ -63,6 +73,10 @@ export default {
     };
 
     const result = comparison(leftStr, rightStr);
+    if (result === null) {
+      return false;
+    }
+
     switch (operator) {
       case 'version_gt':
         return result > 0;
