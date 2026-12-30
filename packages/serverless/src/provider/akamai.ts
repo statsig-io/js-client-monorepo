@@ -2,6 +2,7 @@ import {
   Log,
   StatsigRuntimeMutableOptions,
   StatsigUpdateDetails,
+  _getStatsigGlobal,
 } from '@statsig/client-core';
 import type { StatsigOptions } from '@statsig/js-on-device-eval-client';
 
@@ -32,7 +33,10 @@ export interface EdgeKVLike {
 export type EdgeKVInitOptions = {
   /** EdgeKV item that holds the config specs. Defaults to `rulesets`. */
   item?: string;
-  /** Read timeout in milliseconds, passed to the EdgeKV helper. */
+  /**
+   * Read timeout in milliseconds, passed to the EdgeKV helper. The helper
+   * accepts 1 to 4000.
+   */
   timeout?: number;
 };
 
@@ -73,6 +77,7 @@ export class StatsigAkamaiClient extends StatsigServerlessClient {
     // both set makes the event logger warn about conflicting options.
     delete akamaiOptions.disableLogging;
 
+    StatsigAkamaiClient._unregisterPreviousClient(sdkKey);
     super(sdkKey, akamaiOptions);
 
     this._loggingDisabled = loggingEnabled === 'disabled';
@@ -120,6 +125,18 @@ export class StatsigAkamaiClient extends StatsigServerlessClient {
       return failure('Invalid EdgeKV item provided');
     }
 
+    // initializeSync ignores new data once the client is initialized, so a
+    // second call would report success while evaluating the old specs.
+    const isInitialized = () => this.loadingStatus !== 'Uninitialized';
+    const alreadyInitialized = () =>
+      failure(
+        'StatsigAkamaiClient is already initialized. Create a new client for each request to load new specs.',
+      );
+
+    if (isInitialized()) {
+      return alreadyInitialized();
+    }
+
     let specs: string | null | undefined;
     try {
       specs = await edgeKV.getText({
@@ -137,12 +154,9 @@ export class StatsigAkamaiClient extends StatsigServerlessClient {
       return failure(`Failed to fetch specs from EdgeKV item "${item}"`);
     }
 
-    // initializeSync ignores new data once the client is initialized, so a
-    // second call would report success while evaluating the old specs.
-    if (this.loadingStatus !== 'Uninitialized') {
-      return failure(
-        'StatsigAkamaiClient is already initialized. Create a new client for each request to load new specs.',
-      );
+    // Another call may have initialized the client during the read.
+    if (isInitialized()) {
+      return alreadyInitialized();
     }
 
     this.dataAdapter.setData(specs);
@@ -200,9 +214,11 @@ export class StatsigAkamaiClient extends StatsigServerlessClient {
   // The event logger only skips its flush timers in environments it
   // recognises as servers (Node, Vercel), and EdgeWorkers are not one of
   // them. While logging is disabled it would also save every exposure to an
-  // in-memory store that nothing sends. Each save re-reads and rewrites up to
-  // 500 saved events, which on large configs uses up the EdgeWorker's CPU and
-  // memory limits. So while logging is disabled, skip both.
+  // in-memory store that lasts across requests and is only sent if logging is
+  // turned on later. Each save re-reads and rewrites up to 500 saved events,
+  // which on large configs uses up the EdgeWorker's CPU and memory limits. So
+  // while logging is disabled, skip both: exposures from that time are
+  // dropped, not sent later.
   private _guardLoggerWhileDisabled(): void {
     const logger = this._logger;
     const start = logger.start.bind(logger);
@@ -222,6 +238,25 @@ export class StatsigAkamaiClient extends StatsigServerlessClient {
         enqueue(event);
       }
     };
+  }
+
+  // The base client registers every client in the global __STATSIG__ registry.
+  // EdgeWorkers are not detected as a server, so a client per request would
+  // log a "multiple clients with the same SDK key" warning on every warm
+  // request and keep the first request's client, with its specs, in memory.
+  // Replace the previous request's client instead.
+  private static _unregisterPreviousClient(sdkKey: string): void {
+    const statsigGlobal = _getStatsigGlobal();
+    const instances = statsigGlobal.instances;
+    const previous = instances?.[sdkKey];
+    if (!instances || !(previous instanceof StatsigAkamaiClient)) {
+      return;
+    }
+
+    delete instances[sdkKey];
+    if (statsigGlobal.firstInstance === previous) {
+      delete statsigGlobal.firstInstance;
+    }
   }
 }
 
@@ -244,7 +279,9 @@ export interface AkamaiHandlerParams {
  *
  * Each request gets a new client, initialized from EdgeKV. Initialization
  * failures are logged and the handler still runs: checks then return their
- * default values.
+ * default values. After the handler finishes, queued events are flushed
+ * before the response is returned. With logging disabled (the default) there
+ * is nothing to flush.
  *
  * @example
  * import { EdgeKV } from './edgekv.js';
@@ -270,6 +307,11 @@ export function handleWithStatsig<TRequest, TResponse>(
       item: params.item,
       timeout: params.timeout,
     });
-    return handler(request, client);
+
+    try {
+      return await handler(request, client);
+    } finally {
+      await client.flush();
+    }
   };
 }

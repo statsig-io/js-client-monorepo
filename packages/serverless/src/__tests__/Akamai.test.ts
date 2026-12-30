@@ -23,6 +23,10 @@ describe('StatsigAkamaiClient', () => {
     edgeKV = { getText: jest.fn() };
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   describe('options', () => {
     it('disables logging and network traffic by default', () => {
       const options = client['_options'];
@@ -72,7 +76,6 @@ describe('StatsigAkamaiClient', () => {
             'Detected both loggingEnabled and disableLogging',
           ),
         );
-        warn.mockRestore();
       },
     );
   });
@@ -138,9 +141,10 @@ describe('StatsigAkamaiClient', () => {
 
       expect(result.success).toBe(false);
       expect(result.error?.message).toContain('already initialized');
+      expect(edgeKV.getText).toHaveBeenCalledTimes(1);
       expect(setData).not.toHaveBeenCalled();
       expect(client.checkGate('a_gate', user)).toBe(true);
-      logError.mockRestore();
+      expect(logError).toHaveBeenCalledTimes(1);
     });
 
     it('refuses after a failed initialization too', async () => {
@@ -153,7 +157,24 @@ describe('StatsigAkamaiClient', () => {
 
       expect(result.success).toBe(false);
       expect(result.error?.message).toContain('already initialized');
-      logError.mockRestore();
+      expect(edgeKV.getText).toHaveBeenCalledTimes(1);
+      expect(logError).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets only one of two concurrent calls initialize', async () => {
+      edgeKV.getText.mockResolvedValue(DcsResponseString);
+      const setData = jest.spyOn(client.dataAdapter, 'setData');
+      jest.spyOn(Log, 'error').mockImplementation();
+
+      const results = await Promise.all([
+        client.initializeFromEdgeKV(edgeKV),
+        client.initializeFromEdgeKV(edgeKV),
+      ]);
+
+      expect(results.map((result) => result.success)).toEqual([true, false]);
+      expect(results[1].error?.message).toContain('already initialized');
+      expect(setData).toHaveBeenCalledTimes(1);
+      expect(client.checkGate('a_gate', user)).toBe(true);
     });
   });
 
@@ -220,7 +241,6 @@ describe('StatsigAkamaiClient', () => {
         'Failed to fetch specs from EdgeKV item "rulesets"',
         readError,
       );
-      logError.mockRestore();
     });
 
     it('fails when the item is not valid JSON', async () => {
@@ -262,6 +282,10 @@ describe('StatsigAkamaiClient', () => {
 
 describe('handleWithStatsig', () => {
   const request = { path: '/' };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
 
   it('passes the request and an initialized client to the handler', async () => {
     const edgeKV = { getText: jest.fn().mockResolvedValue(DcsResponseString) };
@@ -334,6 +358,45 @@ describe('handleWithStatsig', () => {
 
     expect(clients[0]).not.toBe(clients[1]);
     expect(results).toEqual([true, false]);
+  });
+
+  it('flushes the client before returning the response', async () => {
+    const edgeKV = { getText: jest.fn().mockResolvedValue(DcsResponseString) };
+    const steps: string[] = [];
+
+    const responseProvider = handleWithStatsig(
+      (_req: typeof request, client: StatsigAkamaiClient) => {
+        jest
+          .spyOn(client, 'flush')
+          .mockImplementation(() =>
+            Promise.resolve().then(() => void steps.push('flushed')),
+          );
+        steps.push('handled');
+        return 'response';
+      },
+      { sdkKey: 'client-test-sdk-key', edgeKV },
+    );
+
+    await expect(responseProvider(request)).resolves.toBe('response');
+    expect(steps).toEqual(['handled', 'flushed']);
+  });
+
+  it('flushes the client when the handler throws', async () => {
+    const edgeKV = { getText: jest.fn().mockResolvedValue(DcsResponseString) };
+    const handlerError = new Error('handler failed');
+    let flush: jest.SpyInstance | undefined;
+
+    const responseProvider = handleWithStatsig(
+      async (_req: typeof request, client: StatsigAkamaiClient) => {
+        flush = jest.spyOn(client, 'flush');
+        await Promise.resolve();
+        throw handlerError;
+      },
+      { sdkKey: 'client-test-sdk-key', edgeKV },
+    );
+
+    await expect(responseProvider(request)).rejects.toBe(handlerError);
+    expect(flush).toHaveBeenCalledTimes(1);
   });
 
   it('passes statsigOptions to the client', async () => {

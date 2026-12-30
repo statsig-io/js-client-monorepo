@@ -5,7 +5,9 @@
 import fetchMock from 'jest-fetch-mock';
 import { DcsResponseString } from 'statsig-test-helpers';
 
-import { StatsigAkamaiClient } from '../provider/akamai';
+import { Log, _getStatsigGlobal } from '@statsig/client-core';
+
+import { StatsigAkamaiClient, handleWithStatsig } from '../provider/akamai';
 
 // EventLogger imports _isServerEnv from './SafeJs' directly, so mock that
 // module rather than the @statsig/client-core entry point.
@@ -30,6 +32,7 @@ describe('StatsigAkamaiClient in an EdgeWorker-like runtime', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     setTimeoutSpy.mockRestore();
     Object.defineProperty(globalThis, 'performance', {
       value: originalPerformance,
@@ -102,6 +105,7 @@ describe('StatsigAkamaiClient in an EdgeWorker-like runtime', () => {
 
     expect(addEvent).toHaveBeenCalledTimes(1);
     expect(logger['_initFlushCoordinator']).toHaveBeenCalled();
+    await client.shutdown();
   });
 
   it('starts the event logger when logging is turned on', async () => {
@@ -114,5 +118,57 @@ describe('StatsigAkamaiClient in an EdgeWorker-like runtime', () => {
 
     expect(setTimeoutSpy).toHaveBeenCalled();
     await client.shutdown();
+  });
+
+  it('keeps only the newest client per SDK key in the global registry', () => {
+    const statsigGlobal = _getStatsigGlobal();
+    delete statsigGlobal.instances;
+    delete statsigGlobal.firstInstance;
+    const warn = jest.spyOn(Log, 'warn').mockImplementation();
+
+    const first = new StatsigAkamaiClient('client-registry-key');
+    const second = new StatsigAkamaiClient('client-registry-key');
+
+    expect(first).not.toBe(second);
+    expect(statsigGlobal.instances?.['client-registry-key']).toBe(second);
+    expect(statsigGlobal.firstInstance).toBe(second);
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('multiple Statsig clients'),
+    );
+  });
+
+  it('sends logged events through networkOverrideFunc in handleWithStatsig', async () => {
+    const networkOverrideFunc = jest
+      .fn()
+      .mockResolvedValue(new Response('{"success":true}', { status: 202 }));
+    const edgeKV = { getText: jest.fn().mockResolvedValue(DcsResponseString) };
+    let client: StatsigAkamaiClient | undefined;
+
+    const responseProvider = handleWithStatsig(
+      (_req: unknown, c: StatsigAkamaiClient) => {
+        client = c;
+        return c.checkGate('a_gate', user);
+      },
+      {
+        sdkKey: 'client-test-sdk-key',
+        edgeKV,
+        statsigOptions: {
+          loggingEnabled: 'browser-only',
+          networkConfig: {
+            preventAllNetworkTraffic: false,
+            networkOverrideFunc,
+          },
+        },
+      },
+    );
+
+    await expect(responseProvider({})).resolves.toBe(true);
+
+    expect(networkOverrideFunc).toHaveBeenCalledWith(
+      expect.stringContaining('/v1/rgstr'),
+      expect.anything(),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    await client?.shutdown();
   });
 });
