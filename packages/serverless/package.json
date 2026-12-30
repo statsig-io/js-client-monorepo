@@ -27,6 +27,10 @@
     "./fastly": {
       "types": "./src/provider/fastly.d.ts",
       "default": "./src/provider/fastly.js"
+    },
+    "./akamai": {
+      "types": "./src/provider/akamai.d.ts",
+      "default": "./src/provider/akamai.js"
     }
   },
   "devDependencies": {

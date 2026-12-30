@@ -44,6 +44,7 @@ import { Evaluator, SpecStore } from '@statsig/on-device-eval-core';
 
 import { GCIRFormatter } from './GCIRFormatter';
 import Network from './Network';
+import { _performanceNowSafe } from './PerformanceNowSafe';
 import { StatsigOptions } from './StatsigOptions';
 import { StatsigSpecsDataAdapter } from './StatsigSpecsDataAdapter';
 
@@ -125,7 +126,7 @@ export default class StatsigOnDeviceEvalClient
   }
 
   updateSync(options?: SyncUpdateOptions): StatsigUpdateDetails {
-    const startTime = performance.now();
+    const startTime = _performanceNowSafe();
     this._store.reset();
 
     const result = this.dataAdapter.getDataSync();
@@ -141,7 +142,7 @@ export default class StatsigOnDeviceEvalClient
     return createUpdateDetails(
       true,
       this._store.getSource(),
-      performance.now() - startTime,
+      _performanceNowSafe() - startTime,
       this._errorBoundary.getLastSeenErrorAndReset(),
       this._network.getLastUsedInitUrlAndReset(),
     );
@@ -150,7 +151,7 @@ export default class StatsigOnDeviceEvalClient
   async updateAsync(
     options?: AsyncUpdateOptions,
   ): Promise<StatsigUpdateDetails> {
-    const startTime = performance.now();
+    const startTime = _performanceNowSafe();
     this._store.reset();
 
     this._setStatus('Loading', null);
@@ -166,7 +167,7 @@ export default class StatsigOnDeviceEvalClient
     return createUpdateDetails(
       true,
       this._store.getSource(),
-      performance.now() - startTime,
+      _performanceNowSafe() - startTime,
       this._errorBoundary.getLastSeenErrorAndReset(),
       this._network.getLastUsedInitUrlAndReset(),
     );
