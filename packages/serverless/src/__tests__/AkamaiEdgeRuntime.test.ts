@@ -5,7 +5,12 @@
 import fetchMock from 'jest-fetch-mock';
 import { DcsResponseString } from 'statsig-test-helpers';
 
-import { Log, _getStatsigGlobal } from '@statsig/client-core';
+import {
+  EventLogger,
+  Log,
+  _getStatsigGlobal,
+  _notifyVisibilityChanged,
+} from '@statsig/client-core';
 
 import { StatsigAkamaiClient, handleWithStatsig } from '../provider/akamai';
 
@@ -108,7 +113,8 @@ describe('StatsigAkamaiClient in an EdgeWorker-like runtime', () => {
     await client.shutdown();
   });
 
-  it('starts the event logger when logging is turned on', async () => {
+  it('does not start the browser event logger when logging is turned on', async () => {
+    const startSpy = jest.spyOn(EventLogger.prototype, 'start');
     const client = new StatsigAkamaiClient('client-test-sdk-key', {
       loggingEnabled: 'always',
     });
@@ -116,7 +122,8 @@ describe('StatsigAkamaiClient in an EdgeWorker-like runtime', () => {
 
     await client.initializeFromEdgeKV(edgeKV);
 
-    expect(setTimeoutSpy).toHaveBeenCalled();
+    expect(startSpy).not.toHaveBeenCalled();
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
     await client.shutdown();
   });
 
@@ -170,5 +177,53 @@ describe('StatsigAkamaiClient in an EdgeWorker-like runtime', () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
     await client?.shutdown();
+  });
+
+  it('leaves no timers or visibility listeners behind across requests with logging on', async () => {
+    jest.useFakeTimers();
+    try {
+      const startSpy = jest.spyOn(EventLogger.prototype, 'start');
+      const networkOverrideFunc = jest
+        .fn()
+        .mockResolvedValue(new Response('{"success":true}', { status: 202 }));
+      const edgeKV = {
+        getText: jest.fn().mockResolvedValue(DcsResponseString),
+      };
+      const responseProvider = handleWithStatsig(
+        (_req: unknown, c: StatsigAkamaiClient) => c.checkGate('a_gate', user),
+        {
+          sdkKey: 'client-repeat-key',
+          edgeKV,
+          statsigOptions: {
+            loggingEnabled: 'browser-only',
+            networkConfig: {
+              preventAllNetworkTraffic: false,
+              networkOverrideFunc,
+            },
+          },
+        },
+      );
+
+      // Three warm requests, one after another.
+      await expect(responseProvider({})).resolves.toBe(true);
+      await expect(responseProvider({})).resolves.toBe(true);
+      await expect(responseProvider({})).resolves.toBe(true);
+      expect(networkOverrideFunc).toHaveBeenCalledTimes(3);
+
+      // A one-off quick-flush check may still be pending; once it runs,
+      // nothing may be left or re-armed.
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(jest.getTimerCount()).toBe(0);
+
+      // A leaked visibility listener would flush or re-arm timers here.
+      _notifyVisibilityChanged('background');
+      _notifyVisibilityChanged('foreground');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(jest.getTimerCount()).toBe(0);
+      expect(networkOverrideFunc).toHaveBeenCalledTimes(3);
+      expect(startSpy).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

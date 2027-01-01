@@ -53,11 +53,12 @@ const DEFAULT_ITEM = 'rulesets';
  *
  * Create a new client for each request and initialize it with
  * {@link StatsigAkamaiClient.initializeFromEdgeKV}, so every request evaluates
- * against the latest specs. {@link handleWithStatsig} does this for you.
+ * against the latest specs. Call {@link StatsigAkamaiClient.shutdown} when the
+ * request is done, to send any logged events. {@link handleWithStatsig} does
+ * all of this for you.
  */
 export class StatsigAkamaiClient extends StatsigServerlessClient {
   private _loggingDisabled: boolean;
-  private _loggerStartDeferred = false;
 
   constructor(sdkKey: string, options: StatsigOptions | null = null) {
     const loggingEnabled: StatsigOptions['loggingEnabled'] =
@@ -81,7 +82,7 @@ export class StatsigAkamaiClient extends StatsigServerlessClient {
     super(sdkKey, akamaiOptions);
 
     this._loggingDisabled = loggingEnabled === 'disabled';
-    this._guardLoggerWhileDisabled();
+    this._scopeLoggerToRequest();
   }
 
   /**
@@ -205,32 +206,26 @@ export class StatsigAkamaiClient extends StatsigServerlessClient {
     } else if (options.disableLogging != null) {
       this._loggingDisabled = options.disableLogging;
     }
-
-    if (!this._loggingDisabled && this._loggerStartDeferred) {
-      this._logger.start();
-    }
   }
 
-  // The event logger only skips its flush timers in environments it
-  // recognises as servers (Node, Vercel), and EdgeWorkers are not one of
-  // them. While logging is disabled it would also save every exposure to an
+  // The event logger treats EdgeWorkers as a browser, because it only
+  // recognises Node and Vercel as servers. Its start() would add a page
+  // visibility listener that can never be removed and schedule repeating
+  // flush timers. With a client per request, both would pile up on every warm
+  // request. So start() is skipped: events are queued as they are logged and
+  // sent when the client is flushed or shut down at the end of the request.
+  //
+  // While logging is disabled the logger would also save every exposure to an
   // in-memory store that lasts across requests and is only sent if logging is
   // turned on later. Each save re-reads and rewrites up to 500 saved events,
   // which on large configs uses up the EdgeWorker's CPU and memory limits. So
-  // while logging is disabled, skip both: exposures from that time are
-  // dropped, not sent later.
-  private _guardLoggerWhileDisabled(): void {
+  // while logging is disabled, exposures are dropped, not sent later.
+  private _scopeLoggerToRequest(): void {
     const logger = this._logger;
-    const start = logger.start.bind(logger);
     const enqueue = logger.enqueue.bind(logger);
 
     logger.start = () => {
-      if (this._loggingDisabled) {
-        this._loggerStartDeferred = true;
-        return;
-      }
-      this._loggerStartDeferred = false;
-      start();
+      // Intentionally empty: see above.
     };
 
     logger.enqueue = (event) => {
@@ -279,9 +274,9 @@ export interface AkamaiHandlerParams {
  *
  * Each request gets a new client, initialized from EdgeKV. Initialization
  * failures are logged and the handler still runs: checks then return their
- * default values. After the handler finishes, queued events are flushed
- * before the response is returned. With logging disabled (the default) there
- * is nothing to flush.
+ * default values. After the handler finishes, the client is shut down before
+ * the response is returned: queued events are sent and nothing is left
+ * running. With logging disabled (the default) there is nothing to send.
  *
  * @example
  * import { EdgeKV } from './edgekv.js';
@@ -311,7 +306,7 @@ export function handleWithStatsig<TRequest, TResponse>(
     try {
       return await handler(request, client);
     } finally {
-      await client.flush();
+      await client.shutdown();
     }
   };
 }

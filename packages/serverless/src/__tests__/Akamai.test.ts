@@ -360,16 +360,16 @@ describe('handleWithStatsig', () => {
     expect(results).toEqual([true, false]);
   });
 
-  it('flushes the client before returning the response', async () => {
+  it('shuts the client down before returning the response', async () => {
     const edgeKV = { getText: jest.fn().mockResolvedValue(DcsResponseString) };
     const steps: string[] = [];
 
     const responseProvider = handleWithStatsig(
       (_req: typeof request, client: StatsigAkamaiClient) => {
         jest
-          .spyOn(client, 'flush')
+          .spyOn(client, 'shutdown')
           .mockImplementation(() =>
-            Promise.resolve().then(() => void steps.push('flushed')),
+            Promise.resolve().then(() => void steps.push('shut down')),
           );
         steps.push('handled');
         return 'response';
@@ -378,17 +378,17 @@ describe('handleWithStatsig', () => {
     );
 
     await expect(responseProvider(request)).resolves.toBe('response');
-    expect(steps).toEqual(['handled', 'flushed']);
+    expect(steps).toEqual(['handled', 'shut down']);
   });
 
-  it('flushes the client when the handler throws', async () => {
+  it('shuts the client down when the handler throws', async () => {
     const edgeKV = { getText: jest.fn().mockResolvedValue(DcsResponseString) };
     const handlerError = new Error('handler failed');
-    let flush: jest.SpyInstance | undefined;
+    let shutdown: jest.SpyInstance | undefined;
 
     const responseProvider = handleWithStatsig(
       async (_req: typeof request, client: StatsigAkamaiClient) => {
-        flush = jest.spyOn(client, 'flush');
+        shutdown = jest.spyOn(client, 'shutdown');
         await Promise.resolve();
         throw handlerError;
       },
@@ -396,7 +396,7 @@ describe('handleWithStatsig', () => {
     );
 
     await expect(responseProvider(request)).rejects.toBe(handlerError);
-    expect(flush).toHaveBeenCalledTimes(1);
+    expect(shutdown).toHaveBeenCalledTimes(1);
   });
 
   it('passes statsigOptions to the client', async () => {
